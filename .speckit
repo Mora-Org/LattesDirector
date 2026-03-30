@@ -1,0 +1,32 @@
+# Speckit LattesDirector
+
+> O **.speckit** concentra todo o DNA técnico e de estado central do LattesDirector. Todas as IAs (Claude, Gemini, TestSprite) devem consultá-lo para evitar divergência de contexto arquitetural.
+
+## 1. Dicionário de Estado da Aplicação
+- **GovBr Token:** Não implementado ainda.
+- **OpenClaw Socket URL:** Padrão `ws://localhost:8080/openclaw` (Simulado por enquanto).
+- **Zustand State:** Gerenciador global obrigatório para estado de App. Mutações efêmeras não podem trafegar fora da RAM da Bridge do Tauri.
+
+## 2. Padrões de CyberSec & Red Team
+- **Isolamento de Credenciais:** Nunca exibir/imprimir chaves ou IDs pessoais de acesso (CPF/Senhas) no Console ou logs do disco. Toda interceptação de login em `src/components/auth/GovBrWebView.tsx` será puramente para extração efêmera do Hash do cookie Lattes.
+
+## 3. Estruturação de Pastas Core
+
+```
+src/
+  components/layout/    # AppLayout — glassmorphism + Framer Motion
+  components/auth/      # GovBrWebView — InAppBrowser isolado
+  components/ui/        # Primitivos reutilizáveis
+  hooks/                # useWindow.ts (Tauri), useLattesStore.ts (Zustand)
+  lib/openclaw/         # client.ts — SDK do agente OpenClaw
+  pages/                # ConfigPage.tsx, DiffDashboard.tsx
+  store/                # Zustand slices (estado global)
+  types/                # openclaw.d.ts — contratos TypeScript
+src-tauri/              # Rust handlers + tauri.conf.json
+tests/
+  e2e/                  # routing.spec.ts (TestSprite)
+  security/             # auth_leak.py (Red Teaming)
+  unit/components/      # diff.test.tsx (TestSprite)
+```
+
+**Produto:** LattesDirector | **Org:** Mora | **package.json name:** `lattes-director`

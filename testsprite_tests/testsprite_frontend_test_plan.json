@@ -1,0 +1,136 @@
+[
+  {
+    "id": "TC001",
+    "title": "Carregar a tela principal e exibir o conteúdo primário",
+    "description": "Verifica que a rota inicial carrega e exibe a marca e os atalhos principais do app shell.",
+    "category": "Tela Principal LattesDirector (App Shell)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the LattesDirector branding (logo/title) is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the primary quick actions for Gov.br configuration and Lattes synchronization are displayed"
+      }
+    ]
+  },
+  {
+    "id": "TC002",
+    "title": "Iniciar configuração do Gov.br a partir da tela principal",
+    "description": "Verifica que o usuário consegue acionar a ação de configuração do Gov.br pela UI.",
+    "category": "Tela Principal LattesDirector (App Shell)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Click the Gov.br password configuration action"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the app shows an in-app response to the configuration attempt (such as an inline message, status, or state change)"
+      }
+    ]
+  },
+  {
+    "id": "TC003",
+    "title": "Iniciar sincronização do Lattes a partir da tela principal",
+    "description": "Verifica que o usuário consegue acionar a ação de sincronização do Lattes pela UI.",
+    "category": "Tela Principal LattesDirector (App Shell)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Click the Lattes synchronization action"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the app shows an in-app response to the synchronization attempt (such as an inline message, status, or state change)"
+      }
+    ]
+  },
+  {
+    "id": "TC004",
+    "title": "Fluxo completo ideal: configurar Gov.br e sincronizar Lattes (end-to-end)",
+    "description": "Valida a jornada de valor máximo passando por configuração e sincronização com confirmações finais.",
+    "category": "Tela Principal LattesDirector (App Shell)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Click the Gov.br password configuration action"
+      },
+      {
+        "type": "action",
+        "description": "Complete the Gov.br authentication flow within the app (if presented) with valid credentials"
+      },
+      {
+        "type": "action",
+        "description": "Click the Lattes synchronization action"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a synchronization completed confirmation is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC005",
+    "title": "Configuração Gov.br indisponível: exibir orientação/erro inline",
+    "description": "Verifica que, ao tentar configurar Gov.br quando indisponível, o app apresenta orientação ou erro na própria UI.",
+    "category": "Tela Principal LattesDirector (App Shell)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Click the Gov.br password configuration action"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify an inline guidance or error indicating configuration is not available is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC006",
+    "title": "Sincronização sem sessão/token: exibir erro e próximos passos",
+    "description": "Verifica que, ao tentar sincronizar sem pré-requisitos, o app mostra erro orientando configurar Gov.br ou tentar mais tarde.",
+    "category": "Tela Principal LattesDirector (App Shell)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Click the Lattes synchronization action"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify an error message advising next steps (such as configuring Gov.br or retrying later) is visible"
+      }
+    ]
+  }
+]

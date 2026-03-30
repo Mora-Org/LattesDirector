@@ -1,0 +1,35 @@
+version: "2"
+type: frontend
+tech_stack:
+  - language: TypeScript
+  - framework: React 19 + Vite 8 + Tauri v2
+  - ui_library: TailwindCSS v3 + Framer Motion + Lucide React
+  - other: Zustand, React Router DOM v6
+routes:
+  - path: /
+    file: src/App.tsx
+    auth_required: false
+    description: Tela principal com botões de configuração Gov.br e sincronização Lattes
+features:
+  - name: Tela Principal LattesDirector
+    description: Shell visual glassmorphism com acesso rápido à configuração Gov.br e sincronização do Lattes
+    files:
+      - src/App.tsx
+      - src/index.css
+    entry_route: /
+    user_interactions:
+      - Ver tela com logo LattesDirector e subtitle
+      - Clicar no botão "Configurar Senha (Gov.br)"
+      - Clicar no botão "Sincronizar Lattes"
+    api_calls: []
+    auth_required: false
+known_limitations:
+  - issue: Botões ainda sem ação implementada (handlers vazios)
+    location: src/App.tsx
+    impact: Cliques não disparam fluxo de autenticação ou sincronização ainda
+  - issue: Roteamento não configurado — app é SPA de tela única por enquanto
+    location: src/App.tsx
+    impact: Navegação entre páginas não existe até Step 1.3
+  - issue: src-tauri não inicializado — janela nativa não disponível ainda
+    location: src-tauri/
+    impact: Tauri dev não funciona até Step 1.2

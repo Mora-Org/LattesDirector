@@ -1,0 +1,18 @@
+{
+  "status": "commited",
+  "type": "frontend",
+  "scope": "codebase",
+  "localEndpoint": "http://localhost:1420",
+  "executionArgs": {
+    "projectName": "Lucy Lattes",
+    "projectPath": "c:/Users/cesar/Documents/GitHub/Lucy Lattes",
+    "testIds": [],
+    "additionalInstruction": "Validar Step 1.1 do plano_atual.md: app carrega sem erros de console TypeScript, tela principal renderiza com os elementos visuais (logo LattesDirector, botões Gov.br e Sincronizar Lattes), animações Framer Motion executam.",
+    "serverMode": "development",
+    "envs": {
+      "API_KEY": "sk-user-QUosImtjfNW6CqNROfRPTvl_2F9AfUMyDCa-zRwrfPuPVwsa_yCAxXQpQRm_ABXBqMCgV2tkT4FVhoXXOviZBPgO40ogAeo8foKsnZ4ka5Klwhru-Vfxwzur-BaBJrqIQcE"
+    }
+  },
+  "serverPort": 63359,
+  "proxy": "http://983acc6e-84b5-4dc7-804b-9249ec1d2430:IYi11ZfRLJfCyTT233k53uD5YalghV0B@tun.testsprite.com:8080"
+}
