@@ -45,12 +45,18 @@
 
 ### Step 2.1: Types e Store State (O Contrato)
 - **Ação [Claude]:**
-  - `[NEW]` `src/types/openclaw.d.ts`: Interfaces `CalendarEvent`, `LattesSuggestion`, `DiffPayload`.
-  - `[NEW]` `src/hooks/useLattesStore.ts` (Zustand): Estado gerenciando `token`, `sessionActive`, `isInjecting`.
+  - `[NEW]` `src/types/openclaw.d.ts`: 
+    - `CalendarEvent`: `{ id, title, description, start, end, location }`.
+    - `LattesSuggestion`: `{ id, type: 'ADD'|'REMOVE'|'UPDATE', field, oldValue, newValue, status: 'PENDING'|'APPROVED'|'REJECTED', sourceEventId }`.
+    - `DiffPayload`: `{ suggestions: LattesSuggestion[], timestamp: string }`.
+  - `[NEW]` `src/hooks/useLattesStore.ts` (Zustand): 
+    - Estado: `token` (hash efêmero), `sessionActive` (bool), `isInjecting` (bool), `suggestions` (array), `events` (array).
+    - Ações: `setToken`, `setSuggestions`, `updateStatus`, `clearSession`.
 - **Critérios de Aceite:**
+  - `npm run build` não reporta erros nos tipos.
   - Store injeta mock data e os tipos estão blindados contra `any`.
 - **Atualização:**
-  - `[MODIFY]` `.speckit`: Adicionar o schema do LattesToken.
+  - `[MODIFY]` `.speckit`: Adicionar o schema do LattesToken: `{ "hash": string, "expiresAt": number }`.
 
 ### Step 2.2: O Motor InAppBrowser (Gov.br bypass)
 - **Ação [Claude]:**
@@ -71,3 +77,72 @@
   - UI aprova ou recusa itens do calendário no layout Premium Glassmorphism.
 - **Ação [TestSprite]:**
   - `[NEW]` `tests/unit/components/diff.test.tsx`: Validar renderização das tags e classes de cor verde/vermelha para inserção/remoção.
+
+---
+
+## Part 3: Real Integration, Security & Submission (O Núcleo)
+
+**Objetivo:** Transição do mock para o real. Persistência criptografada do token e motor de injeção automática no Lattes.
+
+### Step 3.1: Segurança e Persistência (Token Criptografado em Repouso)
+- **Regra de Negócio (invariante):** O `LattesToken.hash` NUNCA é gravado em plain text no disco. O arquivo físico de persistência deve ser ilegível sem a chave de decodificação.
+- **Ação [Claude]:**
+  - Adotar `tauri-plugin-store` como mecanismo de persistência com o hash criptografado via AES-GCM (`crypto.subtle`) antes de escrever — chave derivada de identificador único da máquina.
+  - `[NEW]` `src/lib/secureStore.ts`: Wrapper com `get(key)` / `set(key, value)` / `remove(key)` — toda I/O passa por aqui. Interface agnóstica ao plugin subjacente.
+  - `[MODIFY]` `src/hooks/useLattesStore.ts`: `setToken` persiste via `secureStore`; na inicialização, tenta restaurar o token do store (se não expirado).
+- **Critérios de Aceite:**
+  - Token sobrevive ao recarregamento da aplicação (F5 ou reinício).
+  - `tests/security/store_integrity.py`: lê o arquivo físico em disco e confirma que o hash raw NÃO está presente em plain text.
+- **Nota de implementação:** Se `tauri-plugin-store` for trocado por `tauri-plugin-stronghold` ou outro mecanismo no futuro, apenas `src/lib/secureStore.ts` muda — o resto do codebase não é afetado.
+
+### Step 3.2: OpenClaw Real Agent WebSocket
+- **Ação [Claude]:**
+  - `[MODIFY]` `src/lib/openclaw/client.ts`: Implementar handshake real em `ws://localhost:8080/openclaw`.
+  - Processar eventos `DIFF_PROPOSAL` e injetar no store global.
+- **Critérios de Aceite:**
+  - Recebe dados em tempo real sem crash por timeout.
+  - Heartbeat ativo visível nos logs de debug.
+
+### Step 3.3: Lattes Injection (The Magic Fill)
+- **Ação [Claude]:**
+  - `[NEW]` `src/lib/openclaw/injector.ts`: Engine de automação para WebView.
+  - `[MODIFY]` `src/pages/DiffDashboard.tsx`: Botão "Submeter ao Lattes" que dispara as aprovações pendentes.
+- **Critérios de Aceite:**
+  - Campos do Lattes (Ex: Título de Artigo) são preenchidos via bridge segura ao clicar em "Submeter".
+
+---
+
+## Part 4: Expansão RPC, Calendário & Polish Final
+
+**Objetivo:** Transição do `OpenClawClient` para um sistema baseado em métodos (RPC) e integração real com Google/Apple Calendar.
+
+### Step 4.1: Refatoração RPC (O Novo Contrato)
+- **Ação [Claude]:**
+  - `[MODIFY]` `src/types/openclaw.d.ts`: Tipagem `OpenClawRequest` e `OpenClawResponse` (com check de `ok: boolean`).
+  - `[MODIFY]` `src/lib/openclaw/client.ts`: Porta 18789. Handshake de segurança `connect.challenge` com `OPENCLAW_GATEWAY_TOKEN`. Método genérico `call<T>`.
+  - `[MODIFY]` `src/hooks/useOpenClaw.ts`: Migração para `client.call('lattes.diff', { ... })`.
+- **Critérios de Aceite:**
+  - Handshake de 3 vias (challenge/auth/hello-ok) completa com sucesso.
+  - `lattes.diff` retorna dados via sistema RPC genérico.
+
+
+### Step 4.2: Google Calendar Sync Engine
+- **Ação [Claude]:**
+  - Implementar o método `calendar.sync`.
+  - OAuth2 real via Tauri Plugin (ou bridge segura) e captura de eventos da agenda.
+- **Critérios de Aceite:**
+  - Eventos reais aparecem no store após o sync.
+
+### Step 4.3: Lattes Injection & Submission
+- **Ação [Claude]:**
+  - Implementar o método `lattes.submit`.
+  - `[MODIFY]` `src/pages/DiffDashboard.tsx`: Botão "Submeter ao Lattes" dispara o preenchimento real.
+- **Critérios de Aceite:**
+  - Automação via WebView preenche os campos com os dados aprovados.
+
+### Step 4.4: UX Polish & Build
+- **Ação [Claude]:**
+  - Toasts nativos e empacotamento final.
+- **Critérios de Aceite:**
+  - `npm run build` gera instalador funcional.
+

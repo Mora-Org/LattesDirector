@@ -5,10 +5,14 @@
 ## 1. Dicionário de Estado da Aplicação
 - **GovBr Token:** Não implementado ainda.
 - **OpenClaw Socket URL:** Padrão `ws://localhost:8080/openclaw` (Simulado por enquanto).
-- **Zustand State:** Gerenciador global obrigatório para estado de App. Mutações efêmeras não podem trafegar fora da RAM da Bridge do Tauri.
+- **Zustand State:** Gerenciador global para estado de App.
+- **LattesToken Schema:** `{ "hash": string, "expiresAt": number }` (ISO timestamp).
+- **Isolamento:** Mutações efêmeras não podem trafegar fora da RAM da Bridge do Tauri.
 
 ## 2. Padrões de CyberSec & Red Team
 - **Isolamento de Credenciais:** Nunca exibir/imprimir chaves ou IDs pessoais de acesso (CPF/Senhas) no Console ou logs do disco. Toda interceptação de login em `src/components/auth/GovBrWebView.tsx` será puramente para extração efêmera do Hash do cookie Lattes.
+- **Invariante de Persistência (Step 3.1+):** O hash do `LattesToken` NUNCA deve ser gravado em plain text no disco. Qualquer mecanismo de persistência deve criptografar o valor antes de escrever. O arquivo físico em disco deve ser ilegível sem a chave de decodificação. O `store_integrity.py` é o guardião desta regra.
+- **Separação de Camadas:** Regras de negócio (token criptografado, sessão isolada, diff aprovável) são invariantes arquiteturais. A biblioteca/plugin que implementa cada regra é detalhe de implementação substituível.
 
 ## 3. Estruturação de Pastas Core
 
