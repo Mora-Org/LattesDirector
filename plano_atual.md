@@ -126,23 +126,62 @@
   - `lattes.diff` retorna dados via sistema RPC genérico.
 
 
-### Step 4.2: Google Calendar Sync Engine
+### Step 4.2: Google Calendar REST API via OpenClaw Skill (`mora-calendar`)
+- **Objetivo:** Estabelecer a sincronização de eventos diretamente via Google Calendar REST API. A lógica de comunicação HTTP e o fluxo de autenticação REST viverão isolados na skill customizada `mora-calendar` gerenciada pelo agente OpenClaw.
+- **Decisão Arquitetural e Fluxo OAuth (Loopback e Skill-Side Auth):**
+  1. **Setup Inicial:** Na `ConfigPage`, o usuário (Diretor) insere o `Client ID` e `Client Secret`. O frontend **não** guarda o Secret no estado/bundle. Eles são enviados imediatamente via `client.call('calendar.set-credentials', { clientId, clientSecret })`. A skill armazena de forma segura (`0600`) no gateway OpenClaw.
+  2. **Disparo do Fluxo:** O usuário clica em "Conectar". O frontend (Rust via Tauri) sobe um servidor HTTP local temporário (ex: `http://127.0.0.1:14300`) para ouvir o callback. O frontend aciona a abertura do **navegador padrão** (`@tauri-apps/plugin-shell` `open`) para a URL de Auth do Google, repassando o Redirect URI local.
+  3. **Callback e Captura:** Após autorização, o Google redireciona para a porta local. O servidor HTTP do Tauri captura o `code`, exibe uma página de sucesso simples e repassa o `code` ao JS da aplicação.
+  4. **Code Exchange (Skill-side):** O frontend envia o auth code via `client.call('calendar.exchange-code', { code })`. A skill `mora-calendar` (que já detém o Client Secret) efetua o POST na API do Google, obtém o `refresh_token` e o guarda com permissão `0600`.
+  5. **Consumo Lógico:** O frontend invoca apenas métodos de negócio, ex: `client.call('calendar.list', { limit })`. A skill gerencia a renovação do Access Token e executa as requisições HTTP REST.
 - **Ação [Claude]:**
-  - Implementar o método `calendar.sync`.
-  - OAuth2 real via Tauri Plugin (ou bridge segura) e captura de eventos da agenda.
+  - **Skill Creation (`mora-calendar`):**
+    - `[NEW]` Criar a pasta da skill `mora-calendar` (recomendado utilizar a skill `skill-creator` do OpenClaw para o boilerplate).
+    - `[NEW]` `SKILL.md` (da skill `mora-calendar`): Instruir o agente detalhando explicitamente:
+      - Endpoint `set-credentials`: salvar Client ID e Secret.
+      - Endpoint `exchange-code`: usar o code para obter o `refresh_token` e salvar no storage seguro (`0600`).
+      - A obrigatoriedade de renovar o token via `POST https://oauth2.googleapis.com/token` antes da listagem.
+      - A chamada REST `GET https://www.googleapis.com/calendar/v3/calendars/primary/events`.
+      - O contrato de saída (mapeamento estrito para): `{ id, title, description, start, end, location }`.
+  - **Frontend / Core Tauri:**
+    - `[MODIFY]` `src/lib/openclaw/methods.ts`: Tipar `calendar.set-credentials`, `calendar.exchange-code` e `calendar.list`. Remover tipos de CalDAV.
+    - `[DELETE]` `src/lib/calendar/providers.ts`: Remover provedores legados.
+    - `[MODIFY]` `src/pages/ConfigPage.tsx`: Formulário para input de credenciais e botão "Conectar" (aciona o fluxo).
+    - `[NEW]` Lógica em Rust/Tauri (comando custom ou plugin) para instanciar o **Servidor Loopback** (ouvindo em `127.0.0.1:14300`), interceptar a querystring `?code=...` e enviá-la para o window/frontend.
+    - `[MODIFY]` `src/hooks/useLattesStore.ts`: Em `loadCalendarEvents()`, invocar `client.call('calendar.list')`.
+- **Validação Defensiva (Crucial):** O uso de schemas **Zod** ao receber o payload do OpenClaw no frontend é estritamente obrigatório para filtrar alucinações (chaves extras/json malformado) do modelo local.
 - **Critérios de Aceite:**
-  - Eventos reais aparecem no store após o sync.
+  - Fluxo OAuth2 conclui com sucesso com o `code` interceptado nativamente pelo Loopback HTTP do Tauri.
+  - Client Secret **nunca** reside no source-code, .env do bundle, ou persistência do frontend.
+  - Frontend apresenta a lista de eventos a partir da API Google Calendar.
+- **Ação [TestSprite]:**
+  - `[NEW]` `tests/unit/lib/calendar.test.ts`: Mockar retornos do OpenClaw com campos ruidosos (Zod shield test).
+  - `[NEW]` `tests/unit/pages/ConfigPage_calendar.test.tsx`: Validar preenchimento e submissão via `calendar.set-credentials`.
+- **Bloqueio/Dependência (Ação do Diretor):** O Diretor **deve** adicionar o URI `http://127.0.0.1:14300` (ou a porta que definirem no Rust) como **URI de redirecionamento autorizado** na credencial OAuth do Google Cloud Console (tipo Desktop App). O fluxo falhará no navegador sem isso.
+- **Removido:** Skill `caldav-calendar`, `caldav-cli`, `providers.ts` e qualquer menção ao CalDAV.
 
-### Step 4.3: Lattes Injection & Submission
+### Step 4.3: Lattes Submission Real
+- **Objetivo:** Traduzir os diffs APROVADOS em interações reais com a página do Lattes dentro da WebView isolada.
 - **Ação [Claude]:**
-  - Implementar o método `lattes.submit`.
-  - `[MODIFY]` `src/pages/DiffDashboard.tsx`: Botão "Submeter ao Lattes" dispara o preenchimento real.
+  - `[MODIFY]` `src/lib/openclaw/injector.ts`: Desenvolver a automação via DOM manipulation (ex: preencher inputs e clicar) injetada na WebView via bridge (`window.eval`).
+  - `[MODIFY]` `src/pages/DiffDashboard.tsx`: Vincular o botão "Submeter ao Lattes" à execução do Injector.
+  - **Validação Defensiva (Crucial):** Usar `Zod` em `injector.ts` para parsear rigidamente cada suggestion *antes* da injeção. Se a IA gerou um campo desconhecido ou XSS, barrar na fonte, evitando injeções corrompidas no site oficial.
 - **Critérios de Aceite:**
-  - Automação via WebView preenche os campos com os dados aprovados.
+  - Clicar em "Submeter" aciona a WebView em background.
+  - O currículo no Lattes é modificado com as adições dos eventos aprovados.
+- **Ação [TestSprite]:**
+  - `[NEW]` `tests/unit/components/injector_dom.test.ts`: Testar os scripts de injeção em um mock JSDOM imitando a estrutura do site do Lattes.
+- **Bloqueio:** Depende do Step 2.2 estar ativo e funcional (GovBrWebView logada).
 
 ### Step 4.4: UX Polish & Build
+- **Objetivo:** Refinar experiência com feedback de estado, tratar timeouts/erros da IA e empacotar a release final.
 - **Ação [Claude]:**
-  - Toasts nativos e empacotamento final.
+  - `[NEW]` `src/components/ui/Toast.tsx`: Criar ou integrar sistema leve de Toasts (ex: Zustand + Framer Motion).
+  - Adicionar tratativas de exceção RPC: no caso de falha de parsing (JSON malformado do modelo Gemma) ou Timeout (`OpenClawError`), exibir Toasts amigáveis ("Assistente IA falhou, tentando novamente") na UI.
+  - `[MODIFY]` `patch_notes.md`: Finalizar documentação da release Part 4.
 - **Critérios de Aceite:**
-  - `npm run build` gera instalador funcional.
+  - Erros de inferência não causam crash; são tratados e reportados ao usuário fluidamente.
+  - `npm run tauri build` finaliza sem erros, gerando o executável/instalador final.
+- **Ação [TestSprite]:**
+  - Suíte `npm run test:unit` passa 100% verde antes do Aval Final do Diretor.
 

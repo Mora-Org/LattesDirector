@@ -6,6 +6,9 @@ import type {
   SuggestionStatus,
 } from '../types/openclaw';
 import { secureGet, secureSet, secureRemove } from '../lib/secureStore';
+import { getOpenClawClient } from '../lib/openclaw/client';
+import { parseCalendarEvents } from '../lib/calendar/schema';
+import type { CalendarListParams } from '../lib/openclaw/methods';
 
 const TOKEN_KEY = 'lattes_token';
 
@@ -26,6 +29,8 @@ interface LattesState {
   clearSession: () => void;
   /** Tenta restaurar o token do store persistente na inicialização do app. */
   restoreSession: () => Promise<void>;
+  /** Busca eventos da agenda via skill mora-calendar e popula o store. */
+  loadCalendarEvents: (limit?: number) => Promise<void>;
 }
 
 export const useLattesStore = create<LattesState>((set) => ({
@@ -79,5 +84,13 @@ export const useLattesStore = create<LattesState>((set) => ({
       return;
     }
     set({ token: stored, sessionActive: true });
+  },
+
+  loadCalendarEvents: async (limit = 50) => {
+    const params: CalendarListParams = { limit };
+    const raw = await getOpenClawClient().call<unknown>('calendar.list', params);
+    // Zod filtra alucinações do agente; chaves extras / itens inválidos são descartados
+    const events = parseCalendarEvents(raw);
+    set({ events });
   },
 }));

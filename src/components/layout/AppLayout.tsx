@@ -1,6 +1,7 @@
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Settings, CalendarCheck, GitCompare } from 'lucide-react';
+import { useOpenClaw } from '../../hooks/useOpenClaw';
 
 const NAV_ITEMS = [
   { to: '/',      label: 'Início',       icon: CalendarCheck },
@@ -21,6 +22,8 @@ const pageTransition = {
 
 export function AppLayout() {
   const location = useLocation();
+  // Conecta ao gateway OpenClaw na montagem do app (independe do login Gov.br).
+  useOpenClaw();
 
   return (
     <div className="min-h-screen bg-zinc-950 text-white flex flex-col">

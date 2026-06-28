@@ -1,254 +1,149 @@
 /**
- * Testes unitários — OpenClawClient RPC (Step 4.1)
+ * Testes unitários — OpenClawClient via CLI subprocess (Step 4.2 pivô)
  *
- * Estratégia: mock do WebSocket via classe fake injetada em globalThis.
- * Cada teste controla o que o "servidor" envia e verifica o que o cliente manda.
+ * Estratégia: mock do `invoke` do @tauri-apps/api/core. Cada teste controla
+ * o que o "CLI" devolve (string JSON) e verifica o comportamento do client.
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { OpenClawClient, OpenClawError } from '../../src/lib/openclaw/client';
 
-// ── Mock WebSocket ────────────────────────────────────────────────────────────
+const invokeMock = vi.fn();
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (...args: unknown[]) => invokeMock(...args),
+}));
 
-type WSListener = (event: { data: string }) => void;
-
-class MockWebSocket {
-  static instance: MockWebSocket | null = null;
-
-  // Constantes estáticas que o client.ts acessa via WebSocket.OPEN
-  static OPEN       = 1;
-  static CONNECTING = 0;
-  static CLOSING    = 2;
-  static CLOSED     = 3;
-
-  readyState = 1; // OPEN
-  sent: string[] = [];
-
-  onopen:    (() => void) | null = null;
-  onmessage: WSListener   | null = null;
-  onerror:   ((e: unknown) => void) | null = null;
-  onclose:   ((e: { code: number; reason: string }) => void) | null = null;
-
-  constructor() {
-    MockWebSocket.instance = this;
-  }
-
-  send(data: string) {
-    this.sent.push(data);
-  }
-
-  close() {
-    this.readyState = 3;
-  }
-
-  /** Simula o servidor enviando um frame JSON */
-  serverSend(payload: unknown) {
-    this.onmessage?.({ data: JSON.stringify(payload) });
-  }
-
-  /** Dispara o onopen (conexão estabelecida) */
-  open() {
-    this.readyState = 1;
-    this.onopen?.();
-  }
-}
+beforeEach(() => {
+  invokeMock.mockReset();
+});
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function lastSent(ws: MockWebSocket): unknown {
-  return JSON.parse(ws.sent[ws.sent.length - 1]);
+function okFrame(payload: unknown): string {
+  return JSON.stringify({ type: 'res', ok: true, payload });
 }
 
-/**
- * Conecta o cliente simulando o handshake completo de 3 vias.
- * Retorna a instância do MockWebSocket em uso.
- */
-async function connectClient(client: OpenClawClient): Promise<MockWebSocket> {
-  const connectPromise = client.connect({ hash: 'test-hash', expiresAt: Date.now() + 60_000 });
-
-  const ws = MockWebSocket.instance!;
-  ws.open();
-
-  // 1. Servidor envia challenge
-  ws.serverSend({
-    type: 'event',
-    event: 'connect.challenge',
-    payload: { nonce: 'test-nonce-123', ts: Date.now() },
-  });
-
-  // Aguarda a resposta assíncrona do cliente (SHA256 é async)
-  await vi.waitFor(() => ws.sent.length >= 1);
-
-  // 2. Verificar que o cliente enviou o req de connect
-  const connectReq = lastSent(ws) as {
-    type: string; method: string; params: { nonce: string; signature: string };
-  };
-  expect(connectReq.type).toBe('req');
-  expect(connectReq.method).toBe('connect');
-  expect(connectReq.params.nonce).toBe('test-nonce-123');
-  expect(connectReq.params.signature).toMatch(/^[0-9a-f]{64}$/); // SHA256 hex
-
-  // 3. Servidor responde hello-ok
-  const connectId = (lastSent(ws) as { id: string }).id;
-  ws.serverSend({
-    type: 'res',
-    id: connectId,
-    ok: true,
-    payload: { protocolVersion: '1', auth: { deviceToken: 'dev-token-abc' } },
-  });
-
-  await connectPromise;
-  return ws;
+function errFrame(code: string, message: string): string {
+  return JSON.stringify({ type: 'res', ok: false, error: { code, message } });
 }
 
-// ── Setup / Teardown ──────────────────────────────────────────────────────────
+// ── connect() ─────────────────────────────────────────────────────────────────
 
-beforeEach(() => {
-  MockWebSocket.instance = null;
-  // Atribuição direta — vi.stubGlobal não garante aplicação no contexto do módulo jsdom
-  (globalThis as Record<string, unknown>).WebSocket = MockWebSocket;
-});
+describe('OpenClawClient — connect (health-check)', () => {
+  it('connect resolve quando health responde ok', async () => {
+    invokeMock.mockResolvedValueOnce(okFrame({ status: 'ok' }));
 
-afterEach(() => {
-  delete (globalThis as Record<string, unknown>).WebSocket;
-  vi.clearAllTimers();
-});
-
-// ── Testes ────────────────────────────────────────────────────────────────────
-
-describe('OpenClawClient — handshake', () => {
-  it('completa o handshake de 3 vias e fica connected', async () => {
-    const client = new OpenClawClient('ws://localhost:18789');
+    const client = new OpenClawClient();
     const statuses: string[] = [];
     client.onStatus((s) => statuses.push(s));
 
-    await connectClient(client);
+    await client.connect();
 
     expect(client.isConnected).toBe(true);
     expect(statuses).toContain('connecting');
     expect(statuses).toContain('connected');
-  });
-
-  it('rejeita connect quando servidor responde ok:false', async () => {
-    const client = new OpenClawClient('ws://localhost:18789');
-    const connectPromise = client.connect({ hash: 'h', expiresAt: Date.now() + 60_000 });
-
-    const ws = MockWebSocket.instance!;
-    ws.open();
-
-    ws.serverSend({
-      type: 'event',
-      event: 'connect.challenge',
-      payload: { nonce: 'bad-nonce', ts: Date.now() },
-    });
-
-    await vi.waitFor(() => ws.sent.length >= 1);
-    const connectId = (lastSent(ws) as { id: string }).id;
-
-    ws.serverSend({
-      type: 'res',
-      id: connectId,
-      ok: false,
-      error: { code: 'AUTH_FAILED', message: 'Assinatura inválida' },
-    });
-
-    await expect(connectPromise).rejects.toThrow('Assinatura inválida');
-  });
-});
-
-describe('OpenClawClient — call<T>', () => {
-  it('envia req com type, id, method e params corretos', async () => {
-    const client = new OpenClawClient('ws://localhost:18789');
-    const ws = await connectClient(client);
-    const sentBefore = ws.sent.length;
-
-    client.call('lattes.diff', { token: 'tok', events: [] });
-
-    const req = JSON.parse(ws.sent[sentBefore]) as {
-      type: string; id: string; method: string; params: unknown;
-    };
-    expect(req.type).toBe('req');
-    expect(req.method).toBe('lattes.diff');
-    expect(typeof req.id).toBe('string');
-    expect(req.id).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    expect(invokeMock).toHaveBeenCalledWith(
+      'openclaw_call',
+      { method: 'health', paramsJson: '{}' },
     );
   });
 
-  it('resolve a Promise com o payload quando ok:true', async () => {
-    const client = new OpenClawClient('ws://localhost:18789');
-    const ws = await connectClient(client);
-    const sentBefore = ws.sent.length;
+  it('connect rejeita e marca disconnected quando CLI falha', async () => {
+    invokeMock.mockRejectedValueOnce('CLI crashed');
 
-    const callPromise = client.call<{ result: string }>('calendar.list', { limit: 10 });
-
-    const req = JSON.parse(ws.sent[sentBefore]) as { id: string };
-    ws.serverSend({ type: 'res', id: req.id, ok: true, payload: { result: 'ok' } });
-
-    const result = await callPromise;
-    expect(result).toEqual({ result: 'ok' });
-  });
-
-  it('rejeita a Promise com OpenClawError quando ok:false', async () => {
-    const client = new OpenClawClient('ws://localhost:18789');
-    const ws = await connectClient(client);
-    const sentBefore = ws.sent.length;
-
-    const callPromise = client.call('lattes.diff', {});
-    const req = JSON.parse(ws.sent[sentBefore]) as { id: string };
-
-    ws.serverSend({
-      type: 'res',
-      id: req.id,
-      ok: false,
-      error: { code: 'SKILL_ERROR', message: 'Skill não encontrada' },
-    });
-
-    await expect(callPromise).rejects.toBeInstanceOf(OpenClawError);
-    await expect(callPromise).rejects.toMatchObject({ code: 'SKILL_ERROR' });
-  });
-
-  it('IDs de requisições distintas não se misturam', async () => {
-    const client = new OpenClawClient('ws://localhost:18789');
-    const ws = await connectClient(client);
-    const sentBefore = ws.sent.length;
-
-    const p1 = client.call<string>('calendar.list', { limit: 5 });
-    const p2 = client.call<string>('calendar.list', { limit: 10 });
-
-    const id1 = (JSON.parse(ws.sent[sentBefore])     as { id: string }).id;
-    const id2 = (JSON.parse(ws.sent[sentBefore + 1]) as { id: string }).id;
-    expect(id1).not.toBe(id2);
-
-    // Responde na ordem inversa
-    ws.serverSend({ type: 'res', id: id2, ok: true, payload: 'resp2' });
-    ws.serverSend({ type: 'res', id: id1, ok: true, payload: 'resp1' });
-
-    expect(await p1).toBe('resp1');
-    expect(await p2).toBe('resp2');
-  });
-
-  it('não conecta — call rejeita imediatamente', () => {
-    const client = new OpenClawClient('ws://localhost:18789');
-    expect(client.call('lattes.diff', {})).rejects.toThrow('não conectado');
+    const client = new OpenClawClient();
+    await expect(client.connect()).rejects.toThrow(/CLI invocation failed/);
+    expect(client.isConnected).toBe(false);
   });
 });
 
-describe('OpenClawClient — push proativo (evento do servidor)', () => {
-  it('dispara onDiff ao receber evento com suggestions', async () => {
-    const client = new OpenClawClient('ws://localhost:18789');
-    const ws = await connectClient(client);
+// ── call<T>() ─────────────────────────────────────────────────────────────────
 
-    const received: unknown[] = [];
-    client.onDiff((p) => received.push(p));
+describe('OpenClawClient — call<T>', () => {
+  it('invoca openclaw_call com method + paramsJson corretos', async () => {
+    invokeMock.mockResolvedValueOnce(okFrame({ events: [] }));
 
-    ws.serverSend({
-      type: 'event',
-      event: 'lattes.diff.proposal',
-      payload: { suggestions: [{ id: '1' }], timestamp: '2026-01-01T00:00:00Z' },
-    });
+    const client = new OpenClawClient();
+    await client.call('calendar.list', { limit: 10 });
 
-    expect(received).toHaveLength(1);
-    expect((received[0] as { suggestions: unknown[] }).suggestions).toHaveLength(1);
+    expect(invokeMock).toHaveBeenCalledWith(
+      'openclaw_call',
+      { method: 'calendar.list', paramsJson: '{"limit":10}' },
+    );
+  });
+
+  it('resolve com o payload quando ok:true', async () => {
+    invokeMock.mockResolvedValueOnce(okFrame({ result: 'ok', n: 42 }));
+
+    const client = new OpenClawClient();
+    const out = await client.call<{ result: string; n: number }>('any.method', {});
+    expect(out).toEqual({ result: 'ok', n: 42 });
+  });
+
+  it('rejeita com OpenClawError preservando code quando ok:false', async () => {
+    invokeMock.mockResolvedValueOnce(errFrame('SKILL_ERROR', 'Skill não encontrada'));
+
+    const client = new OpenClawClient();
+    const p = client.call('calendar.list', {});
+
+    await expect(p).rejects.toBeInstanceOf(OpenClawError);
+    await expect(p).rejects.toMatchObject({ code: 'SKILL_ERROR' });
+  });
+
+  it('rejeita quando CLI devolve algo que não é JSON', async () => {
+    invokeMock.mockResolvedValueOnce('not even json');
+
+    const client = new OpenClawClient();
+    await expect(client.call('x', {})).rejects.toThrow(/resposta inválida do CLI/);
+  });
+
+  it('rejeita quando spawn do CLI falha (tauri invoke rejeita)', async () => {
+    invokeMock.mockRejectedValueOnce(new Error('openclaw binary not found'));
+
+    const client = new OpenClawClient();
+    await expect(client.call('x', {})).rejects.toThrow(/CLI invocation failed/);
+  });
+
+  it('chama onError quando CLI falha', async () => {
+    invokeMock.mockRejectedValueOnce('boom');
+
+    const client = new OpenClawClient();
+    const errors: Event[] = [];
+    client.onError((e) => errors.push(e));
+
+    await expect(client.call('x', {})).rejects.toThrow();
+    expect(errors).toHaveLength(1);
+  });
+
+  it('serializa params nulo/undefined como "{}"', async () => {
+    invokeMock.mockResolvedValueOnce(okFrame({}));
+
+    const client = new OpenClawClient();
+    await client.call('x', null);
+
+    expect(invokeMock).toHaveBeenCalledWith(
+      'openclaw_call',
+      { method: 'x', paramsJson: '{}' },
+    );
+  });
+});
+
+// ── setLattesToken / disconnect ───────────────────────────────────────────────
+
+describe('OpenClawClient — gerenciamento de token e estado', () => {
+  it('setLattesToken não dispara chamada ao CLI', () => {
+    const client = new OpenClawClient();
+    client.setLattesToken({ hash: 'abc', expiresAt: Date.now() + 60_000 });
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it('disconnect marca disconnected e limpa token', () => {
+    const client = new OpenClawClient();
+    const statuses: string[] = [];
+    client.onStatus((s) => statuses.push(s));
+
+    client.disconnect();
+    expect(statuses).toContain('disconnected');
+    expect(client.isConnected).toBe(false);
   });
 });

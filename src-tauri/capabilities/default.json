@@ -6,6 +6,14 @@
     "main"
   ],
   "permissions": [
-    "core:default"
+    "core:default",
+    "shell:allow-open",
+    {
+      "identifier": "shell:allow-open",
+      "allow": [
+        { "url": "https://accounts.google.com/o/oauth2/v2/auth*" },
+        { "url": "https://accounts.google.com/signin/oauth*" }
+      ]
+    }
   ]
 }

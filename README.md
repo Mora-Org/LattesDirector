@@ -14,8 +14,34 @@ Aplicativo desktop/mobile nativo (Tauri v2) que conecta sua agenda de eventos ao
 | Estilo | TailwindCSS v3 + Framer Motion |
 | Estado global | Zustand |
 | Roteamento | React Router DOM v6 |
-| IA local | OpenClaw (agente local via WebSocket) |
+| IA local | OpenClaw Gateway (`ws://127.0.0.1:18789`) |
+| Modelo IA | Gemma 3 4B local via Ollama (substituível) |
 | Autenticação | Gov.br via InAppBrowser isolado |
+
+## Pré-requisitos
+
+### 1. OpenClaw + Ollama (motor de IA local)
+
+```bash
+# Instalar Ollama: https://ollama.com/download
+ollama pull gemma3:4b
+
+# Instalar OpenClaw (PowerShell no Windows)
+iwr -useb https://openclaw.ai/install.ps1 | iex
+openclaw onboard --install-daemon   # escolher Ollama + gemma3:4b
+openclaw gateway start
+openclaw gateway status              # validar: porta 18789, RPC probe ok
+```
+
+### 2. Variáveis de ambiente
+
+Crie `.env.local` na raiz com o token gerado pelo onboard do OpenClaw:
+
+```
+VITE_OPENCLAW_GATEWAY_TOKEN=<token-do-gateway>
+```
+
+Para recuperar o token: `openclaw config get gateway.auth.token`.
 
 ## Rodar em desenvolvimento
 
@@ -26,6 +52,14 @@ npm run dev          # frontend em http://localhost:1420
 
 ```bash
 npx tauri dev        # janela nativa (requer src-tauri configurado — Step 1.2)
+```
+
+## Rodar testes
+
+```bash
+npm run test:unit                # Vitest (28 testes)
+npx playwright test              # E2E (requer dev server rodando)
+python -m pytest tests/security  # Red Team
 ```
 
 ## Estrutura do Projeto
